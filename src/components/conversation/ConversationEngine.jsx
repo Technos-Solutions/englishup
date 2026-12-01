@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useLanguage } from '../../context/LanguageContext'
-import { chatWithAI, analyzeConversation, buildConversationSystem, quickCorrection, generateKeyVocabulary } from '../../lib/groq'
+import { chatWithAI, analyzeConversation, buildConversationSystem, quickCorrection, generateKeyVocabulary, suggestNextReply } from '../../lib/groq'
 import { speak, stopSpeaking } from '../../lib/speech'
 import { awardXP, calculateConversationXP } from '../../lib/xp'
 import { getScenarios } from '../../data/content'
@@ -36,6 +36,8 @@ export default function ConversationEngine() {
   const [analyzing, setAnalyzing] = useState(false)
   const [levelUp, setLevelUp] = useState(null)
   const [pathCompleted, setPathCompleted] = useState(null)
+  const [helpSuggestion, setHelpSuggestion] = useState(null)
+  const [helpLoading, setHelpLoading] = useState(false)
   const bottomRef = useRef(null)
   const deepLinkHandled = useRef(false)
 
@@ -114,9 +116,22 @@ export default function ConversationEngine() {
     speak(s.starter)
   }
 
+  async function getHelp() {
+    if (helpLoading) return
+    setHelpLoading(true)
+    try {
+      const result = await suggestNextReply(messages, profile?.level || 'A1', scenario, lang)
+      setHelpSuggestion(result)
+    } catch (err) {
+      console.error('getHelp failed', err)
+    }
+    setHelpLoading(false)
+  }
+
   async function handleUserMessage(text, inputMode) {
     if (loading) return
     stopSpeaking()
+    setHelpSuggestion(null)
 
     const userMsg = { role: 'user', content: text }
     const newMessages = [...messages, userMsg]
@@ -345,13 +360,22 @@ export default function ConversationEngine() {
             <p className="text-xs text-indigo-300">Level {scenario.level}</p>
           </div>
         </div>
-        <button
-          onClick={reviewMistakes}
-          disabled={analyzing}
-          className="bg-violet-50 hover:bg-violet-100 text-violet-700 font-semibold px-4 py-2 rounded-xl text-sm transition-colors disabled:opacity-50"
-        >
-          📊 Revisa els errors
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={getHelp}
+            disabled={helpLoading || loading}
+            className="bg-amber-50 hover:bg-amber-100 text-amber-700 font-semibold px-4 py-2 rounded-xl text-sm transition-colors disabled:opacity-50"
+          >
+            {helpLoading ? '🆘 …' : '🆘 Ajuda’m'}
+          </button>
+          <button
+            onClick={reviewMistakes}
+            disabled={analyzing}
+            className="bg-violet-50 hover:bg-violet-100 text-violet-700 font-semibold px-4 py-2 rounded-xl text-sm transition-colors disabled:opacity-50"
+          >
+            📊 Revisa els errors
+          </button>
+        </div>
       </div>
 
       {/* Messages */}
@@ -412,6 +436,25 @@ export default function ConversationEngine() {
         )}
         <div ref={bottomRef} />
       </div>
+
+      {/* Help: suggested next reply, to read aloud */}
+      {helpSuggestion && (
+        <div className="mb-3 bg-amber-50 border-2 border-amber-200 rounded-xl p-3 flex items-start gap-2">
+          <span className="text-lg">🆘</span>
+          <div className="flex-1">
+            <button
+              onClick={() => speak(helpSuggestion.suggestion)}
+              className="font-semibold text-amber-900 text-left hover:text-amber-700"
+            >
+              {helpSuggestion.suggestion} 🔊
+            </button>
+            {helpSuggestion.translation_ca && (
+              <p className="text-xs text-amber-600 italic mt-0.5">{helpSuggestion.translation_ca}</p>
+            )}
+          </div>
+          <button onClick={() => setHelpSuggestion(null)} className="text-amber-400 hover:text-amber-600 text-lg leading-none">✕</button>
+        </div>
+      )}
 
       {/* Input */}
       <SpeechInput onSubmit={handleUserMessage} disabled={loading} languageName={info.nativeName} />

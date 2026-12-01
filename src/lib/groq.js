@@ -218,3 +218,42 @@ Where translation_ca is the Catalan translation, and example is a short natural 
     return []
   }
 }
+
+// "Ajuda'm" — for a student stuck mid-conversation, suggests one natural
+// next thing they could say, so they have something to read aloud
+// instead of getting stuck with nothing to say.
+export async function suggestNextReply(messages, level, scenario, lang = 'en') {
+  const langName = getLanguageInfo(lang).name
+  const transcript = messages
+    .map(m => `${m.role === 'user' ? 'Student' : 'Other person'}: ${m.content}`)
+    .join('\n')
+
+  const prompt = `A ${langName} learner (level ${level}) is mid-conversation and doesn't know what to say next.
+Scenario: ${scenario.description}
+Role of the other person: ${scenario.aiRole}
+
+Conversation so far:
+${transcript}
+
+Suggest ONE short, natural sentence the student could say right now to continue the conversation, appropriate for level ${level} ${langName}. It should make sense as the student's next line.
+
+Respond with ONLY valid JSON, no markdown, no extra text:
+{"suggestion": "...", "translation_ca": "..."}
+
+Where translation_ca is the Catalan translation of the suggestion.`
+
+  const response = await groq.chat.completions.create({
+    model: MODEL,
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.6,
+    max_tokens: 300,
+    reasoning_effort: 'low',
+  })
+
+  try {
+    return JSON.parse(extractJSON(response.choices[0].message.content))
+  } catch (err) {
+    console.error('suggestNextReply: failed to parse response', err, response.choices[0].message.content)
+    return null
+  }
+}
