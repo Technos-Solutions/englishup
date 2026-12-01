@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import { useLanguage } from '../../context/LanguageContext'
 import { getLevelFromXP } from '../../lib/xp'
+import { useHasVoice } from '../../hooks/useHasVoice'
 import VoiceSettings from '../settings/VoiceSettings'
 
 export default function Navbar() {
@@ -13,6 +14,7 @@ export default function Navbar() {
   const location = useLocation()
   const [showSettings, setShowSettings] = useState(false)
   const level = profile ? getLevelFromXP(profile.xp) : null
+  const hasVoice = useHasVoice(lang)
 
   function cycleLang() {
     const idx = languages.findIndex(l => l.code === lang)
@@ -65,9 +67,10 @@ export default function Navbar() {
           <button
             onClick={cycleLang}
             className="hidden sm:flex items-center gap-1.5 bg-white/5 hover:bg-white/10 border border-white/10 text-sm font-semibold text-indigo-100 px-2.5 py-1 rounded-full transition-colors"
-            title="Canvia l'idioma que estàs aprenent"
+            title={hasVoice ? "Canvia l'idioma que estàs aprenent" : "Canvia l'idioma — el teu navegador no té veu instal·lada per practicar la pronunciació d'aquest idioma"}
           >
             <span className="text-base">{info.flag}</span> {info.nativeName}
+            {!hasVoice && <span title="Sense veu disponible en aquest navegador/dispositiu">🔇</span>}
           </button>
           <button
             onClick={() => setShowSettings(true)}
@@ -103,7 +106,7 @@ export default function Navbar() {
           onClick={cycleLang}
           className="flex flex-col items-center text-xs gap-0.5 px-2 py-1 rounded-xl font-bold text-indigo-200/60"
         >
-          <span className="text-xl">{info.flag}</span>
+          <span className="text-xl">{info.flag}{!hasVoice && '🔇'}</span>
           <span>{info.nativeName}</span>
         </button>
         <button
