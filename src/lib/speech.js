@@ -1,5 +1,6 @@
 import { buildAvailableCharacters } from '../data/characters.js'
 import { getLanguageInfo } from '../data/languages'
+import { synthesizeSpeech } from './azureSpeech'
 
 export function isSpeechSupported() {
   return 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window
@@ -63,10 +64,25 @@ export function setCharacterVoice(voice) {
   _voiceForLang = currentTargetLang()
 }
 
-export function speak(text, onEnd) {
-  if (!isTTSSupported()) return
-  // The target language may have changed (language switcher) since the
-  // voice was last picked — re-pick if so.
+let _audioEl = null
+function getAudioEl() {
+  if (!_audioEl) _audioEl = new Audio()
+  return _audioEl
+}
+
+// Mobile browsers (notably iOS Safari) block audio playback that isn't
+// triggered directly by a user gesture. Call this once, on the very
+// first tap anywhere in the app, to "unlock" playback for the rest of
+// the session — a standard mobile-web workaround.
+export function unlockAudio() {
+  const audio = getAudioEl()
+  const p = audio.play()
+  if (p?.catch) p.catch(() => {})
+  audio.pause()
+}
+
+function speakWithBrowserVoice(text, onEnd) {
+  if (!isTTSSupported()) { onEnd?.(); return }
   if (_voiceForLang !== currentTargetLang()) pickEnglishVoice()
   window.speechSynthesis.cancel()
   const utterance = new SpeechSynthesisUtterance(text)
@@ -78,7 +94,30 @@ export function speak(text, onEnd) {
   window.speechSynthesis.speak(utterance)
 }
 
+export async function speak(text, onEnd) {
+  const lang = currentTargetLang()
+
+  try {
+    const blob = await synthesizeSpeech(text, lang)
+    const audio = getAudioEl()
+    audio.pause()
+    if (audio.src) URL.revokeObjectURL(audio.src)
+    audio.src = URL.createObjectURL(blob)
+    audio.onended = () => onEnd?.()
+    await audio.play()
+    return
+  } catch (err) {
+    // Azure TTS not configured, unreachable, or this deployment has no
+    // /api/tts (e.g. local `vite dev`) — fall back to the browser's own
+    // voice rather than staying silent.
+    console.warn('Azure TTS unavailable, falling back to browser voice', err)
+  }
+
+  speakWithBrowserVoice(text, onEnd)
+}
+
 export function stopSpeaking() {
+  if (_audioEl) _audioEl.pause()
   if (isTTSSupported()) window.speechSynthesis.cancel()
 }
 

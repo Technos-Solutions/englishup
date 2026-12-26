@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { LanguageProvider } from './context/LanguageContext'
 import { checkVersionOnLoad } from './lib/updateChecker'
+import { unlockAudio } from './lib/speech'
 import Layout from './components/layout/Layout'
 import Login from './components/auth/Login'
 import Register from './components/auth/Register'
@@ -40,6 +41,15 @@ function PublicRoute({ children }) {
 
 export default function App() {
   const [updateReady] = useState(() => checkVersionOnLoad())
+
+  useEffect(() => {
+    function unlock() {
+      unlockAudio()
+      window.removeEventListener('pointerdown', unlock)
+    }
+    window.addEventListener('pointerdown', unlock, { once: true })
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [])
 
   return (
     <AuthProvider>
