@@ -1,45 +1,37 @@
-import { useState, useEffect } from 'react'
-import { buildAvailableCharacters, getSelectedCharacterId } from '../../data/characters.js'
-import { setCharacterVoice } from '../../lib/speech.js'
+import { useState } from 'react'
+import { useLanguage } from '../../context/LanguageContext'
+import { getCharactersForLang, getSelectedCharacterId, setSelectedCharacterId } from '../../data/characters.js'
+import { synthesizeSpeech } from '../../lib/azureSpeech'
+
+const PREVIEW_TEXT = {
+  en: (name) => `Hello! My name is ${name}.`,
+  ga: (name) => `Dia duit! ${name} is ainm dom.`,
+}
 
 export default function VoiceSettings({ onClose }) {
-  const [characters, setCharacters] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [selected, setSelected] = useState(getSelectedCharacterId())
-
-  useEffect(() => {
-    let cancelled = false
-    function load() {
-      if (cancelled) return
-      const chars = buildAvailableCharacters()
-      if (chars.length) { setCharacters(chars); setLoading(false) }
-    }
-    load()
-    window.speechSynthesis.addEventListener('voiceschanged', load)
-    const t1 = setTimeout(load, 500)
-    const t2 = setTimeout(() => { if (!cancelled) setLoading(false) }, 2000)
-    return () => {
-      cancelled = true
-      window.speechSynthesis.removeEventListener('voiceschanged', load)
-      clearTimeout(t1)
-      clearTimeout(t2)
-    }
-  }, [])
+  const { lang, info } = useLanguage()
+  const characters = getCharactersForLang(lang)
+  const [selected, setSelected] = useState(getSelectedCharacterId(lang))
+  const [previewing, setPreviewing] = useState(null)
 
   function handleSelect(char) {
-    localStorage.setItem('eu_character', char.id)
-    setCharacterVoice(char.voice)
+    setSelectedCharacterId(lang, char.id)
     setSelected(char.id)
   }
 
-  function handlePreview(char, e) {
+  async function handlePreview(char, e) {
     e.stopPropagation()
-    const utt = new SpeechSynthesisUtterance('Hello! My name is ' + char.name + '.')
-    utt.voice = char.voice
-    utt.lang = char.voice.lang
-    utt.rate = 0.9
-    window.speechSynthesis.cancel()
-    window.speechSynthesis.speak(utt)
+    setPreviewing(char.id)
+    try {
+      const text = (PREVIEW_TEXT[lang] || PREVIEW_TEXT.en)(char.name)
+      const blob = await synthesizeSpeech(text, lang, char.voice)
+      const audio = new Audio(URL.createObjectURL(blob))
+      audio.onended = () => setPreviewing(null)
+      await audio.play()
+    } catch (err) {
+      console.error('Voice preview failed', err)
+      setPreviewing(null)
+    }
   }
 
   return (
@@ -51,42 +43,37 @@ export default function VoiceSettings({ onClose }) {
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
         </div>
 
-        <p className="text-sm font-semibold text-gray-500 mb-3">Veu del professor</p>
+        <p className="text-sm font-semibold text-gray-500 mb-3">Veu del professor — {info.nativeName}</p>
 
-        {characters.length === 0 && loading ? (
-          <p className="text-sm text-gray-400 text-center py-4">Carregant veus disponibles…</p>
-        ) : characters.length === 0 ? (
-          <p className="text-sm text-gray-400 text-center py-4">No s'han trobat veus en anglès al dispositiu.</p>
-        ) : (
-          <div className="grid grid-cols-2 gap-3">
-            {characters.map(char => (
+        <div className="grid grid-cols-2 gap-3">
+          {characters.map(char => (
+            <button
+              key={char.id}
+              onClick={() => handleSelect(char)}
+              className={`flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all text-center ${
+                selected === char.id
+                  ? 'border-indigo-500 bg-indigo-50'
+                  : 'border-gray-200 hover:border-indigo-300 hover:bg-gray-50'
+              }`}
+            >
+              <span className="text-3xl">{char.emoji}</span>
+              <div>
+                <p className="font-bold text-gray-900 text-sm">{char.name}</p>
+                <p className="text-xs text-gray-400">{char.flag} {char.accent}</p>
+              </div>
               <button
-                key={char.id}
-                onClick={() => handleSelect(char)}
-                className={`flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all text-center ${
-                  selected === char.id
-                    ? 'border-indigo-500 bg-indigo-50'
-                    : 'border-gray-200 hover:border-indigo-300 hover:bg-gray-50'
-                }`}
+                onClick={(e) => handlePreview(char, e)}
+                disabled={previewing === char.id}
+                className="text-xs text-indigo-500 hover:text-indigo-700 flex items-center gap-1 disabled:opacity-50"
               >
-                <span className="text-3xl">{char.emoji}</span>
-                <div>
-                  <p className="font-bold text-gray-900 text-sm">{char.name}</p>
-                  <p className="text-xs text-gray-400">{char.flag} {char.accent}</p>
-                </div>
-                <button
-                  onClick={(e) => handlePreview(char, e)}
-                  className="text-xs text-indigo-500 hover:text-indigo-700 flex items-center gap-1"
-                >
-                  🔊 Preview
-                </button>
-                {selected === char.id && (
-                  <span className="text-xs font-semibold text-indigo-600">✓ Actiu</span>
-                )}
+                {previewing === char.id ? '🔊 …' : '🔊 Preview'}
               </button>
-            ))}
-          </div>
-        )}
+              {selected === char.id && (
+                <span className="text-xs font-semibold text-indigo-600">✓ Actiu</span>
+              )}
+            </button>
+          ))}
+        </div>
 
         <button
           onClick={onClose}

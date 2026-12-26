@@ -1,4 +1,4 @@
-import { buildAvailableCharacters } from '../data/characters.js'
+import { getSelectedCharacter } from '../data/characters.js'
 import { getLanguageInfo } from '../data/languages'
 import { synthesizeSpeech } from './azureSpeech'
 
@@ -22,18 +22,6 @@ function pickEnglishVoice() {
   if (!voices.length) return
 
   const lang = currentTargetLang()
-
-  // Character voices (Hugo, etc.) are English-only — only use them when
-  // the target language is English.
-  if (lang === 'en') {
-    const charId = localStorage.getItem('eu_character')
-    if (charId) {
-      const chars = buildAvailableCharacters()
-      const found = chars.find(c => c.id === charId)
-      if (found) { _englishVoice = found.voice; _voiceForLang = lang; return }
-    }
-  }
-
   const { speechLang } = getLanguageInfo(lang)
   const base = speechLang.split('-')[0]
 
@@ -57,11 +45,6 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     if (_englishVoice || retries > 10) { clearInterval(retryTimer); return }
     pickEnglishVoice()
   }, 300)
-}
-
-export function setCharacterVoice(voice) {
-  _englishVoice = voice
-  _voiceForLang = currentTargetLang()
 }
 
 let _audioEl = null
@@ -98,7 +81,8 @@ export async function speak(text, onEnd) {
   const lang = currentTargetLang()
 
   try {
-    const blob = await synthesizeSpeech(text, lang)
+    const character = getSelectedCharacter(lang)
+    const blob = await synthesizeSpeech(text, lang, character?.voice)
     const audio = getAudioEl()
     audio.pause()
     if (audio.src) URL.revokeObjectURL(audio.src)

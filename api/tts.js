@@ -11,6 +11,20 @@ const VOICES = {
   ga: { locale: 'ga-IE', voice: 'ga-IE-OrlaNeural' },
 }
 
+// Voice profiles (src/data/characters.js) let the client request a
+// specific voice — allow-listed here (name -> locale) so a request can
+// only pick a real voice we know about, never inject an arbitrary
+// string into the SSML `name`/`xml:lang` attributes.
+const ALLOWED_VOICES = {
+  'en-GB-SoniaNeural': 'en-GB',
+  'en-GB-RyanNeural': 'en-GB',
+  'en-US-AvaNeural': 'en-US',
+  'en-US-AndrewNeural': 'en-US',
+  'en-AU-NatashaNeural': 'en-AU',
+  'ga-IE-OrlaNeural': 'ga-IE',
+  'ga-IE-ColmNeural': 'ga-IE',
+}
+
 let cachedToken = null
 let tokenExpiresAt = 0
 
@@ -55,17 +69,19 @@ export default async function handler(req, res) {
     return
   }
 
-  const { text, lang } = req.body || {}
+  const { text, lang, voice } = req.body || {}
   if (!text || typeof text !== 'string') {
     res.status(400).json({ error: 'Missing "text"' })
     return
   }
 
-  const voiceInfo = VOICES[lang] || VOICES.en
+  const defaults = VOICES[lang] || VOICES.en
+  const locale = (voice && ALLOWED_VOICES[voice]) || defaults.locale
+  const voiceName = (voice && ALLOWED_VOICES[voice]) ? voice : defaults.voice
 
   try {
     const token = await getToken(region, key)
-    const ssml = `<speak version='1.0' xml:lang='${voiceInfo.locale}'><voice name='${voiceInfo.voice}'><prosody rate='-8%'>${escapeSSML(text)}</prosody></voice></speak>`
+    const ssml = `<speak version='1.0' xml:lang='${locale}'><voice name='${voiceName}'><prosody rate='-8%'>${escapeSSML(text)}</prosody></voice></speak>`
 
     const ttsRes = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
       method: 'POST',
